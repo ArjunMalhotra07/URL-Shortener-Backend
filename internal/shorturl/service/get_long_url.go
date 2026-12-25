@@ -3,9 +3,10 @@ package service
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"regexp"
 	"time"
+
+	"url_shortner_backend/pkg/redis"
 )
 
 // validCodeRe matches only base62 codes (3+ alphanumeric chars) that our system generates.
@@ -27,7 +28,20 @@ type cachedURL struct {
 
 const urlCacheTTL = 10 * time.Minute
 
+// GetLongURL resolves a short code to its destination URL.
+// It wraps the core lookup with stats tracking — one success/failure check at the boundary.
 func (s *ShortURLSvcImp) GetLongURL(ctx context.Context, input GetLongURLInput) (GetLongURLOutput, error) {
+	output, err := s.getLongURL(ctx, input)
+	if err != nil {
+		s.recordFailedLookup(ctx, input.Code)
+	} else {
+		s.recordLookup(ctx)
+	}
+	return output, err
+}
+
+// getLongURL contains the core redirect lookup logic.
+func (s *ShortURLSvcImp) getLongURL(ctx context.Context, input GetLongURLInput) (GetLongURLOutput, error) {
 	if input.Code == "" {
 		s.Logger.Error().Msg("empty code provided")
 		return GetLongURLOutput{}, ErrInvalidCode
@@ -40,7 +54,7 @@ func (s *ShortURLSvcImp) GetLongURL(ctx context.Context, input GetLongURLInput) 
 		return GetLongURLOutput{}, ErrInvalidCode
 	}
 
-	cacheKey := fmt.Sprintf("url:%s", input.Code)
+	cacheKey := redis.KeyURLCache(input.Code)
 
 	// Try Redis cache first
 	if s.Redis != nil {
@@ -102,8 +116,57 @@ func (s *ShortURLSvcImp) GetLongURL(ctx context.Context, input GetLongURLInput) 
 // InvalidateURLCache removes a URL from cache (call when URL is updated/toggled/deleted)
 func (s *ShortURLSvcImp) InvalidateURLCache(ctx context.Context, code string) {
 	if s.Redis != nil {
-		cacheKey := fmt.Sprintf("url:%s", code)
+		cacheKey := redis.KeyURLCache(code)
 		_ = s.Redis.Del(ctx, cacheKey)
 		s.Logger.Debug().Str("code", code).Msg("invalidated cache")
+	}
+}
+
+// statsTTL is 48 hours so today's counter survives past midnight for late reads.
+const statsTTL = 48 * time.Hour
+
+// maxFailedCodes caps the sorted set at 100 entries per day.
+const maxFailedCodes = 100
+
+// recordLookup increments the daily successful lookup counter.
+func (s *ShortURLSvcImp) recordLookup(ctx context.Context) {
+	if s.Redis == nil {
+		return
+	}
+	date := time.Now().UTC().Format("2006-01-02")
+	key := redis.KeyStatsLookups(date)
+	count, err := s.Redis.Incr(ctx, key)
+	if err == nil && count == 1 {
+		_ = s.Redis.Expire(ctx, key, statsTTL)
+	}
+}
+
+// recordFailedLookup increments the daily failed lookup counter and tracks which code failed.
+func (s *ShortURLSvcImp) recordFailedLookup(ctx context.Context, code string) {
+	if s.Redis == nil {
+		return
+	}
+	date := time.Now().UTC().Format("2006-01-02")
+
+	// Increment counter
+	counterKey := redis.KeyStatsFailedLookups(date)
+	count, err := s.Redis.Incr(ctx, counterKey)
+	if err == nil && count == 1 {
+		_ = s.Redis.Expire(ctx, counterKey, statsTTL)
+	}
+
+	// Track which code failed (sorted set, score = frequency)
+	codesKey := redis.KeyStatsFailedCodes(date)
+	_, _ = s.Redis.ZIncrBy(ctx, codesKey, 1, code)
+
+	// Set TTL on first entry
+	size, _ := s.Redis.ZCard(ctx, codesKey)
+	if size == 1 {
+		_ = s.Redis.Expire(ctx, codesKey, statsTTL)
+	}
+
+	// Trim to top 100 — remove lowest-scored entries beyond the cap
+	if size > maxFailedCodes {
+		_, _ = s.Redis.ZRemRangeByRank(ctx, codesKey, 0, size-maxFailedCodes-1)
 	}
 }

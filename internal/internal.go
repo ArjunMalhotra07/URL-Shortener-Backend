@@ -71,7 +71,7 @@ func GetAppServices(p AppServicesParams) *AppServices {
 
 	// Admin
 	admRepo := adminrepo.NewAdminRepoImp(adminrepo.AdminRepoParams{Queries: p.Queries})
-	admSvc := adminservice.NewAdminSvcImp(admRepo, p.JWT, p.Cfg, p.Logger)
+	admSvc := adminservice.NewAdminSvcImp(admRepo, p.JWT, p.Cfg, p.Logger, p.Redis)
 	admHandler := adminhandler.NewAdminHandler(admSvc)
 
 	// Set analytics service and block checker on shortURL handler

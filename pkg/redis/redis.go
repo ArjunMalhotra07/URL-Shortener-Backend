@@ -95,6 +95,26 @@ func (r *RedisClient) CheckRateLimit(ctx context.Context, key string, limit int6
 	return count <= limit, count, nil
 }
 
+// ZIncrBy increments the score of a member in a sorted set by the given amount.
+func (r *RedisClient) ZIncrBy(ctx context.Context, key string, increment float64, member string) (float64, error) {
+	return r.client.ZIncrBy(ctx, key, increment, member).Result()
+}
+
+// ZRevRangeWithScores returns the top N members of a sorted set, highest score first.
+func (r *RedisClient) ZRevRangeWithScores(ctx context.Context, key string, start, stop int64) ([]redis.Z, error) {
+	return r.client.ZRevRangeWithScores(ctx, key, start, stop).Result()
+}
+
+// ZRemRangeByRank removes members by rank range (0-based, lowest score first).
+func (r *RedisClient) ZRemRangeByRank(ctx context.Context, key string, start, stop int64) (int64, error) {
+	return r.client.ZRemRangeByRank(ctx, key, start, stop).Result()
+}
+
+// ZCard returns the number of members in a sorted set.
+func (r *RedisClient) ZCard(ctx context.Context, key string) (int64, error) {
+	return r.client.ZCard(ctx, key).Result()
+}
+
 func (r *RedisClient) Client() *redis.Client {
 	return r.client
 }

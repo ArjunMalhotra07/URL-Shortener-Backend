@@ -10,6 +10,7 @@ import (
 	"time"
 
 	db "url_shortner_backend/db/output"
+	"url_shortner_backend/pkg/redis"
 	"url_shortner_backend/pkg/useragent"
 
 	"github.com/jackc/pgx/v5/pgtype"
@@ -50,15 +51,14 @@ func (s *AnalyticsSvcImp) RecordClick(ctx context.Context, input RecordClickInpu
 	// Check if unique visitor (using Redis)
 	isUnique := false
 	if s.Redis != nil {
-		uniqueKey := fmt.Sprintf("unique:%d:%s", input.ShortURLID, ipHash)
+		uniqueKey := redis.KeyUniqueVisitor(input.ShortURLID, ipHash)
 		wasSet, err := s.Redis.SetNX(ctx, uniqueKey, "1", 24*time.Hour)
 		if err == nil && wasSet {
 			isUnique = true
 		}
 
 		// Invalidate summary cache
-		cacheKey := fmt.Sprintf("analytics:%d:summary", input.ShortURLID)
-		_ = s.Redis.Del(ctx, cacheKey)
+		_ = s.Redis.Del(ctx, redis.KeyAnalyticsSummary(input.ShortURLID))
 	} else {
 		// Without Redis, we can't efficiently track uniqueness
 		// Mark as unique by default

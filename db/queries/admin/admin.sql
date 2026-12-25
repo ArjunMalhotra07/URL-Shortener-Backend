@@ -55,7 +55,8 @@ SELECT
     (SELECT COUNT(*)::bigint FROM short_urls WHERE is_deleted = false AND is_active = true) AS active_urls,
     (SELECT COUNT(*)::bigint FROM short_urls WHERE is_deleted = false AND is_active = false) AS inactive_urls,
     (SELECT COUNT(*)::bigint FROM short_urls WHERE is_deleted = true) AS deleted_urls,
-    (SELECT COUNT(*)::bigint FROM clicks) AS total_clicks;
+    (SELECT COUNT(*)::bigint FROM clicks) AS total_clicks,
+    (SELECT COUNT(*)::bigint FROM clicks WHERE clicked_at >= CURRENT_DATE) AS clicks_today;
 
 -- name: AdminGetUsersByTier :many
 SELECT tier, COUNT(*)::bigint AS count
