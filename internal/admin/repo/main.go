@@ -15,6 +15,7 @@ type AdminRepository interface {
 	GetUsersByTier(ctx context.Context) ([]db.AdminGetUsersByTierRow, error)
 	SetUserBlocked(ctx context.Context, params db.AdminSetUserBlockedParams) error
 	IsOwnerBlocked(ctx context.Context, code string) (bool, error)
+	GetTopURLs(ctx context.Context, params db.AdminGetTopURLsParams) ([]db.AdminGetTopURLsRow, error)
 }
 
 type AdminRepoImp struct {
@@ -61,4 +62,8 @@ func (r *AdminRepoImp) SetUserBlocked(ctx context.Context, params db.AdminSetUse
 
 func (r *AdminRepoImp) IsOwnerBlocked(ctx context.Context, code string) (bool, error) {
 	return r.Queries.IsOwnerBlocked(ctx, code)
+}
+
+func (r *AdminRepoImp) GetTopURLs(ctx context.Context, params db.AdminGetTopURLsParams) ([]db.AdminGetTopURLsRow, error) {
+	return r.Queries.AdminGetTopURLs(ctx, params)
 }
