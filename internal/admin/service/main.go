@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"encoding/hex"
+	"fmt"
 	"strings"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 	"url_shortner_backend/internal/admin/repo"
 	"url_shortner_backend/pkg/config"
 	"url_shortner_backend/pkg/jwt"
+	"url_shortner_backend/pkg/redis"
 )
 
 type AdminService interface {
@@ -30,14 +32,16 @@ type AdminSvcImp struct {
 	JWT    *jwt.JWTManager
 	Cfg    *config.Config
 	Logger zerolog.Logger
+	Redis  *redis.RedisClient
 }
 
-func NewAdminSvcImp(r repo.AdminRepository, jwtMgr *jwt.JWTManager, cfg *config.Config, l zerolog.Logger) *AdminSvcImp {
+func NewAdminSvcImp(r repo.AdminRepository, jwtMgr *jwt.JWTManager, cfg *config.Config, l zerolog.Logger, redisClient *redis.RedisClient) *AdminSvcImp {
 	return &AdminSvcImp{
 		Repo:   r,
 		JWT:    jwtMgr,
 		Cfg:    cfg,
 		Logger: l,
+		Redis:  redisClient,
 	}
 }
 
@@ -226,14 +230,23 @@ type TierCount struct {
 	Count int64  `json:"count"`
 }
 
+type FailedCodeEntry struct {
+	Code  string `json:"code"`
+	Count int64  `json:"count"`
+}
+
 type PlatformStatsOutput struct {
-	TotalUsers   int64       `json:"total_users"`
-	TotalUrls    int64       `json:"total_urls"`
-	ActiveUrls   int64       `json:"active_urls"`
-	InactiveUrls int64       `json:"inactive_urls"`
-	DeletedUrls  int64       `json:"deleted_urls"`
-	TotalClicks  int64       `json:"total_clicks"`
-	UsersByTier  []TierCount `json:"users_by_tier"`
+	TotalUsers         int64             `json:"total_users"`
+	TotalUrls          int64             `json:"total_urls"`
+	ActiveUrls         int64             `json:"active_urls"`
+	InactiveUrls       int64             `json:"inactive_urls"`
+	DeletedUrls        int64             `json:"deleted_urls"`
+	TotalClicks        int64             `json:"total_clicks"`
+	ClicksToday        int64             `json:"clicks_today"`
+	LookupsToday       int64             `json:"lookups_today"`
+	FailedLookupsToday int64             `json:"failed_lookups_today"`
+	TopFailedCodes     []FailedCodeEntry `json:"top_failed_codes"`
+	UsersByTier        []TierCount       `json:"users_by_tier"`
 }
 
 func (s *AdminSvcImp) GetPlatformStats(ctx context.Context) (PlatformStatsOutput, error) {
@@ -257,14 +270,53 @@ func (s *AdminSvcImp) GetPlatformStats(ctx context.Context) (PlatformStatsOutput
 		}
 	}
 
+	// Read daily lookup stats from Redis
+	var lookupsToday, failedLookups int64
+	var topFailedCodes []FailedCodeEntry
+	if s.Redis != nil {
+		date := time.Now().UTC().Format("2006-01-02")
+
+		if val, err := s.Redis.Get(ctx, redis.KeyStatsLookups(date)); err == nil {
+			fmt.Sscanf(val, "%d", &lookupsToday)
+		}
+
+		if val, err := s.Redis.Get(ctx, redis.KeyStatsFailedLookups(date)); err == nil {
+			fmt.Sscanf(val, "%d", &failedLookups)
+		}
+
+		// Get top failed codes (sorted set, highest frequency first)
+		entries, err := s.Redis.ZRevRangeWithScores(ctx, redis.KeyStatsFailedCodes(date), 0, 19)
+		if err == nil {
+			topFailedCodes = make([]FailedCodeEntry, 0, len(entries))
+			for _, e := range entries {
+				member, ok := e.Member.(string)
+				if !ok {
+					continue
+				}
+				topFailedCodes = append(topFailedCodes, FailedCodeEntry{
+					Code:  member,
+					Count: int64(e.Score),
+				})
+			}
+		}
+	}
+
+	if topFailedCodes == nil {
+		topFailedCodes = []FailedCodeEntry{}
+	}
+
 	return PlatformStatsOutput{
-		TotalUsers:   stats.TotalUsers,
-		TotalUrls:    stats.TotalUrls,
-		ActiveUrls:   stats.ActiveUrls,
-		InactiveUrls: stats.InactiveUrls,
-		DeletedUrls:  stats.DeletedUrls,
-		TotalClicks:  stats.TotalClicks,
-		UsersByTier:  tierCounts,
+		TotalUsers:         stats.TotalUsers,
+		TotalUrls:          stats.TotalUrls,
+		ActiveUrls:         stats.ActiveUrls,
+		InactiveUrls:       stats.InactiveUrls,
+		DeletedUrls:        stats.DeletedUrls,
+		TotalClicks:        stats.TotalClicks,
+		ClicksToday:        stats.ClicksToday,
+		LookupsToday:       lookupsToday,
+		FailedLookupsToday: failedLookups,
+		TopFailedCodes:     topFailedCodes,
+		UsersByTier:        tierCounts,
 	}, nil
 }
 

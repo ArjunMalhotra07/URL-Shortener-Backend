@@ -41,7 +41,8 @@ SELECT
     (SELECT COUNT(*)::bigint FROM short_urls WHERE is_deleted = false AND is_active = true) AS active_urls,
     (SELECT COUNT(*)::bigint FROM short_urls WHERE is_deleted = false AND is_active = false) AS inactive_urls,
     (SELECT COUNT(*)::bigint FROM short_urls WHERE is_deleted = true) AS deleted_urls,
-    (SELECT COUNT(*)::bigint FROM clicks) AS total_clicks
+    (SELECT COUNT(*)::bigint FROM clicks) AS total_clicks,
+    (SELECT COUNT(*)::bigint FROM clicks WHERE clicked_at >= CURRENT_DATE) AS clicks_today
 `
 
 type AdminGetPlatformStatsRow struct {
@@ -51,6 +52,7 @@ type AdminGetPlatformStatsRow struct {
 	InactiveUrls int64 `json:"inactive_urls"`
 	DeletedUrls  int64 `json:"deleted_urls"`
 	TotalClicks  int64 `json:"total_clicks"`
+	ClicksToday  int64 `json:"clicks_today"`
 }
 
 func (q *Queries) AdminGetPlatformStats(ctx context.Context) (AdminGetPlatformStatsRow, error) {
@@ -63,6 +65,7 @@ func (q *Queries) AdminGetPlatformStats(ctx context.Context) (AdminGetPlatformSt
 		&i.InactiveUrls,
 		&i.DeletedUrls,
 		&i.TotalClicks,
+		&i.ClicksToday,
 	)
 	return i, err
 }

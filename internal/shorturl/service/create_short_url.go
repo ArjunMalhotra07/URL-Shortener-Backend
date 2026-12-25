@@ -2,12 +2,12 @@ package service
 
 import (
 	"context"
-	"fmt"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
 
 	db "url_shortner_backend/db/output"
+	"url_shortner_backend/pkg/redis"
 )
 
 type CreateShortURLInput struct {
@@ -40,7 +40,7 @@ func (s *ShortURLSvcImp) CreateShortURL(ctx context.Context, input CreateShortUR
 
 	// Check per-minute burst rate limit (10 URLs per minute per user)
 	if s.Redis != nil {
-		key := fmt.Sprintf("rl:shorten:%s", input.OwnerID)
+		key := redis.KeyRateLimit(input.OwnerID)
 		allowed, count, _ := s.Redis.CheckRateLimit(ctx, key, 10, 60*time.Second)
 		if !allowed {
 			s.Logger.Warn().Str("owner_id", input.OwnerID).Int64("count", count).Msg("url creation rate limit exceeded")
