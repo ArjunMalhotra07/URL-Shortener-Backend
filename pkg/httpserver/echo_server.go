@@ -113,6 +113,7 @@ func (s *EchoServer) setupRoutes() {
 	adminProtected.GET("/users/:id/urls", s.svcs.Admin.GetUserURLs)
 	adminProtected.GET("/stats", s.svcs.Admin.GetStats)
 	adminProtected.POST("/block-user", s.svcs.Admin.BlockUser)
+	adminProtected.GET("/top-urls", s.svcs.Admin.GetTopURLs)
 
 	// Redirect route at root level: example.com/:code (no rate limit for fast redirects)
 	s.e.GET("/:code", s.svcs.ShortURL.GetOriginalURL)

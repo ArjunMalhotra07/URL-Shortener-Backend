@@ -25,6 +25,7 @@ type AdminService interface {
 	GetPlatformStats(ctx context.Context) (PlatformStatsOutput, error)
 	SetUserBlocked(ctx context.Context, input SetUserBlockedInput) error
 	IsOwnerBlocked(ctx context.Context, code string) (bool, error)
+	GetTopURLs(ctx context.Context, input GetTopURLsInput) (GetTopURLsOutput, error)
 }
 
 type AdminSvcImp struct {
@@ -352,6 +353,73 @@ func (s *AdminSvcImp) IsOwnerBlocked(ctx context.Context, code string) (bool, er
 		return false, nil
 	}
 	return blocked, nil
+}
+
+// --- Top URLs ---
+
+type GetTopURLsInput struct {
+	Range string // "24h", "7d", "30d", "all"
+	Limit int32
+}
+
+type TopURLRow struct {
+	Code    string `json:"code"`
+	LongURL string `json:"long_url"`
+	Name    string `json:"name"`
+	Clicks  int64  `json:"clicks"`
+}
+
+type GetTopURLsOutput struct {
+	URLs  []TopURLRow `json:"urls"`
+	Range string      `json:"range"`
+}
+
+func (s *AdminSvcImp) GetTopURLs(ctx context.Context, input GetTopURLsInput) (GetTopURLsOutput, error) {
+	if input.Limit <= 0 {
+		input.Limit = 10
+	}
+	if input.Limit > 50 {
+		input.Limit = 50
+	}
+
+	since := rangeToTime(input.Range)
+
+	rows, err := s.Repo.GetTopURLs(ctx, db.AdminGetTopURLsParams{
+		Since:      pgtype.Timestamptz{Time: since, Valid: true},
+		MaxResults: input.Limit,
+	})
+	if err != nil {
+		s.Logger.Err(err).Msg("failed to get top urls")
+		return GetTopURLsOutput{}, err
+	}
+
+	urls := make([]TopURLRow, len(rows))
+	for i, r := range rows {
+		urls[i] = TopURLRow{
+			Code:    r.Code,
+			LongURL: r.LongUrl,
+			Name:    textToString(r.Name),
+			Clicks:  r.Clicks,
+		}
+	}
+
+	return GetTopURLsOutput{URLs: urls, Range: input.Range}, nil
+}
+
+func rangeToTime(r string) time.Time {
+	now := time.Now().UTC()
+	switch r {
+	case "24h":
+		return now.Add(-24 * time.Hour)
+	case "7d":
+		return now.AddDate(0, 0, -7)
+	case "30d":
+		return now.AddDate(0, 0, -30)
+	case "all":
+		return time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
+	default:
+		return now.AddDate(0, 0, -7)
+	}
 }
 
 // Helpers

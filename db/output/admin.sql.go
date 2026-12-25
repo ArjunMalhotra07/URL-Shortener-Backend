@@ -70,6 +70,57 @@ func (q *Queries) AdminGetPlatformStats(ctx context.Context) (AdminGetPlatformSt
 	return i, err
 }
 
+const adminGetTopURLs = `-- name: AdminGetTopURLs :many
+SELECT
+    s.code,
+    s.long_url,
+    s.name,
+    COUNT(c.id)::bigint AS clicks
+FROM clicks c
+JOIN short_urls s ON s.id = c.short_url_id
+WHERE c.clicked_at >= $1 AND s.is_deleted = false
+GROUP BY s.id
+ORDER BY clicks DESC
+LIMIT $2
+`
+
+type AdminGetTopURLsParams struct {
+	Since      pgtype.Timestamptz `json:"since"`
+	MaxResults int32              `json:"max_results"`
+}
+
+type AdminGetTopURLsRow struct {
+	Code    string      `json:"code"`
+	LongUrl string      `json:"long_url"`
+	Name    pgtype.Text `json:"name"`
+	Clicks  int64       `json:"clicks"`
+}
+
+func (q *Queries) AdminGetTopURLs(ctx context.Context, arg AdminGetTopURLsParams) ([]AdminGetTopURLsRow, error) {
+	rows, err := q.db.Query(ctx, adminGetTopURLs, arg.Since, arg.MaxResults)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []AdminGetTopURLsRow{}
+	for rows.Next() {
+		var i AdminGetTopURLsRow
+		if err := rows.Scan(
+			&i.Code,
+			&i.LongUrl,
+			&i.Name,
+			&i.Clicks,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const adminGetUserURLs = `-- name: AdminGetUserURLs :many
 SELECT
     s.id,

@@ -58,6 +58,19 @@ SELECT
     (SELECT COUNT(*)::bigint FROM clicks) AS total_clicks,
     (SELECT COUNT(*)::bigint FROM clicks WHERE clicked_at >= CURRENT_DATE) AS clicks_today;
 
+-- name: AdminGetTopURLs :many
+SELECT
+    s.code,
+    s.long_url,
+    s.name,
+    COUNT(c.id)::bigint AS clicks
+FROM clicks c
+JOIN short_urls s ON s.id = c.short_url_id
+WHERE c.clicked_at >= @since AND s.is_deleted = false
+GROUP BY s.id
+ORDER BY clicks DESC
+LIMIT @max_results;
+
 -- name: AdminGetUsersByTier :many
 SELECT tier, COUNT(*)::bigint AS count
 FROM users
