@@ -4,8 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"time"
 )
+
+// validCodeRe matches only base62 codes (3+ alphanumeric chars) that our system generates.
+var validCodeRe = regexp.MustCompile(`^[0-9A-Za-z]{3,10}$`)
 
 type GetLongURLInput struct {
 	Code string
@@ -26,6 +30,13 @@ const urlCacheTTL = 10 * time.Minute
 func (s *ShortURLSvcImp) GetLongURL(ctx context.Context, input GetLongURLInput) (GetLongURLOutput, error) {
 	if input.Code == "" {
 		s.Logger.Error().Msg("empty code provided")
+		return GetLongURLOutput{}, ErrInvalidCode
+	}
+
+	// Reject codes that don't match our base62 format — blocks bot probes
+	// like ".env", ".ssh/id_rsa", "wp-config.php.bak" before they hit the DB.
+	if !validCodeRe.MatchString(input.Code) {
+		s.Logger.Warn().Str("code", input.Code).Msg("rejected invalid code format")
 		return GetLongURLOutput{}, ErrInvalidCode
 	}
 
@@ -51,7 +62,7 @@ func (s *ShortURLSvcImp) GetLongURL(ctx context.Context, input GetLongURLInput) 
 	// Cache miss - query DB
 	shortURL, err := s.Repo.GetShortURLByCode(ctx, input.Code)
 	if err != nil {
-		s.Logger.Err(err).Str("code", input.Code).Msg("failed to get short url")
+		s.Logger.Warn().Err(err).Str("code", input.Code).Msg("short url not found")
 		return GetLongURLOutput{}, ErrURLNotFound
 	}
 
